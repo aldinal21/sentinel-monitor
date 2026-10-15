@@ -1,0 +1,8 @@
+.env
+.alert_state.json
+.status_message_id.json
+*.log
+__pycache__/
+*.pyc
+.venv/
+bin/
