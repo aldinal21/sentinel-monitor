@@ -93,10 +93,13 @@ impl AlertChecker {
             }
         }
 
-        // 3. Check Disks
+        // 3. Check Disks (Only alert for C: drive; D: and Z: are games/media storage)
         for disk in &metrics.disks {
-            let is_d_drive = disk.mount.starts_with('D') || disk.mount.starts_with('d');
-            let threshold = if is_d_drive { 93.0 } else { 90.0 };
+            if !(disk.mount.starts_with('C') || disk.mount.starts_with('c')) {
+                continue;
+            }
+
+            let threshold = 90.0;
 
             if disk.percent >= threshold {
                 let metric_key = format!("storage_{}", disk.mount.to_lowercase().replace(':', ""));
