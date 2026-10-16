@@ -73,9 +73,18 @@ impl DiscordClient {
             .iter()
             .map(|d| {
                 let warn = if d.percent > 85.0 { "⚠️ " } else { "" };
+                let disk_label = if d.mount.starts_with('C') || d.mount.starts_with('c') {
+                    "C: (KHALID NVMe)"
+                } else if d.mount.starts_with('D') || d.mount.starts_with('d') {
+                    "D: (SALADIN Scratch)"
+                } else if d.mount.starts_with('Z') || d.mount.starts_with('z') {
+                    "Z: (ZULFIQAR Storage)"
+                } else {
+                    &d.mount
+                };
                 format!(
-                    "{}**{}**: `{}/{} GB` ({}%) | Free: `{} GB`",
-                    warn, d.mount, d.used_gb, d.total_gb, d.percent, d.free_gb
+                    "{}**{}**: `{}/{} GB` ({}%) • Free: `{} GB`",
+                    warn, disk_label, d.used_gb, d.total_gb, d.percent, d.free_gb
                 )
             })
             .collect();
@@ -109,7 +118,7 @@ impl DiscordClient {
             proc_lines.join("\n")
         };
 
-        let net_text = format!("⬇️ `{:.1} KB/s` | ⬆️ `{:.1} KB/s`", metrics.down_kb, metrics.up_kb);
+        let net_text = format!("⬇️ `{:.1} KB/s`\n⬆️ `{:.1} KB/s`", metrics.down_kb, metrics.up_kb);
 
         json!({
             "title": format!("🖥️ Host Status: {}", status_badge),
@@ -118,11 +127,11 @@ impl DiscordClient {
             "fields": [
                 {
                     "name": "⚡ CPU & Temp",
-                    "value": format!("Load: `{}%` (Ryzen 7 8700G)\nTemp: `{}`\nUptime: `{}`", metrics.cpu_percent, metrics.temp, metrics.uptime),
+                    "value": format!("Load: `{}%`\nTemp: `{}`\nUptime: `{}`", metrics.cpu_percent, metrics.temp, metrics.uptime),
                     "inline": true
                 },
                 {
-                    "name": "🧠 RAM & Pagefile",
+                    "name": "🧠 RAM & Swap",
                     "value": format!("RAM: `{}/{} GB` ({}%)\nSwap: `{}%`", metrics.mem_used_gb, metrics.mem_total_gb, metrics.mem_percent, metrics.swap_percent),
                     "inline": true
                 },
@@ -139,6 +148,11 @@ impl DiscordClient {
                 {
                     "name": "🔥 Top RAM Consumers",
                     "value": proc_text,
+                    "inline": true
+                },
+                {
+                    "name": "🛡️ Host & Telemetry",
+                    "value": "Host: `Win 11 Lite`\nAPU: `Ryzen 7 8700G`\nSnitch: `Cronitor 🟢`",
                     "inline": true
                 },
                 {
