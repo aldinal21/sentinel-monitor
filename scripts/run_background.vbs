@@ -1,4 +1,6 @@
-Dim WshShell
+Dim WshShell, fso, scriptDir
 Set WshShell = CreateObject("WScript.Shell")
-WshShell.CurrentDirectory = "C:\Users\aldinal21\Projects\sentinel-monitor"
-WshShell.Run """C:\Users\aldinal21\Projects\sentinel-monitor\target\release\sentinel-monitor.exe""", 0, False
+Set fso = CreateObject("Scripting.FileSystemObject")
+scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
+WshShell.CurrentDirectory = scriptDir
+WshShell.Run """" & scriptDir & "\sentinel-monitor.exe""", 0, False
