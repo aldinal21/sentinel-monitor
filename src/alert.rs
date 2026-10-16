@@ -75,7 +75,7 @@ impl AlertChecker {
             if self.state.can_send(metric_key, cooldown) {
                 let val_str = format!("{:.1}%", metrics.cpu_percent);
                 let msg = format!("CPU usage is critically high: {}", val_str);
-                if discord.send_alert(metric_key, "critical", &val_str, Some(&msg)).is_ok() {
+                if discord.send_alert(metric_key, "critical", &val_str, Some(&msg), Some(&metrics.top_procs)).is_ok() {
                     self.state.record_sent(&self.config, metric_key);
                 }
             }
@@ -87,7 +87,7 @@ impl AlertChecker {
             if self.state.can_send(metric_key, cooldown) {
                 let val_str = format!("{:.1}% ({:.1}/{} GB)", metrics.mem_percent, metrics.mem_used_gb, metrics.mem_total_gb);
                 let msg = format!("Physical memory exhaustion risk: {}", val_str);
-                if discord.send_alert(metric_key, "critical", &val_str, Some(&msg)).is_ok() {
+                if discord.send_alert(metric_key, "critical", &val_str, Some(&msg), Some(&metrics.top_procs)).is_ok() {
                     self.state.record_sent(&self.config, metric_key);
                 }
             }
@@ -106,7 +106,7 @@ impl AlertChecker {
                 if self.state.can_send(&metric_key, cooldown) {
                     let val_str = format!("{:.1}% ({:.1}/{} GB)", disk.percent, disk.used_gb, disk.total_gb);
                     let msg = format!("Partition {} disk space is critically low: Free {:.1} GB ({})", disk.mount, disk.free_gb, val_str);
-                    if discord.send_alert(&metric_key, "critical", &val_str, Some(&msg)).is_ok() {
+                    if discord.send_alert(&metric_key, "critical", &val_str, Some(&msg), None).is_ok() {
                         self.state.record_sent(&self.config, &metric_key);
                     }
                 }

@@ -28,8 +28,9 @@ pub struct SystemMetrics {
     pub mem_total_gb: f32,
     pub swap_percent: f32,
     pub disks: Vec<DiskMetric>,
-    pub wsl_active: bool,
-    pub wsl_mem_mb: f32,
+    pub wslc_active: bool,
+    pub wslc_mem_mb: f32,
+    pub wslc_containers: Vec<String>,
     pub uptime: String,
     pub down_kb: f32,
     pub up_kb: f32,
@@ -139,31 +140,47 @@ impl SystemCollector {
         self.last_net = Some((total_rx, total_tx));
         self.last_net_time = now;
 
-        // WSL and Top processes
-        let mut wsl_found = false;
-        let mut wsl_mem_bytes = 0u64;
+        // WSLC containers & memory
+        let wslc_containers = Self::get_wslc_containers();
+        let mut wslc_active = !wslc_containers.is_empty();
+        let mut wslc_mem_mb = 0.0f32;
+
+        if let Some(mb) = Self::get_vmmem_memory() {
+            wslc_active = true;
+            wslc_mem_mb = mb.round();
+        }
+
+        // Top processes
         let mut procs: Vec<ProcMetric> = Vec::new();
 
         for (_pid, proc_info) in self.sys.processes() {
             let name = proc_info.name().to_string_lossy().to_string();
             let mem = proc_info.memory();
 
+            // Ignore vmmem from sysinfo because Windows limits permissions for Hyper-V processes in sysinfo
             if name.to_lowercase().contains("vmmem") {
-                wsl_found = true;
-                wsl_mem_bytes += mem;
+                continue;
             }
 
             let mem_mb = mem as f32 / (1024.0 * 1024.0);
+            if mem_mb >= 10.0 {
+                procs.push(ProcMetric {
+                    name,
+                    mem_mb: mem_mb.round(),
+                });
+            }
+        }
+
+        // Add WSLC VM memory if active
+        if wslc_active && wslc_mem_mb >= 10.0 {
             procs.push(ProcMetric {
-                name,
-                mem_mb: mem_mb.round(),
+                name: "vmmemwslc".to_string(),
+                mem_mb: wslc_mem_mb,
             });
         }
 
         procs.sort_by(|a, b| b.mem_mb.partial_cmp(&a.mem_mb).unwrap_or(std::cmp::Ordering::Equal));
         let top_procs = procs.into_iter().take(3).collect();
-
-        let wsl_mem_mb = (wsl_mem_bytes as f32 / (1024.0 * 1024.0)).round();
 
         // Uptime
         let uptime_secs = System::uptime();
@@ -181,14 +198,64 @@ impl SystemCollector {
             mem_total_gb: (mem_total_gb * 100.0).round() / 100.0,
             swap_percent: (swap_percent * 10.0).round() / 10.0,
             disks: disk_metrics,
-            wsl_active: wsl_found,
-            wsl_mem_mb,
+            wslc_active,
+            wslc_mem_mb,
+            wslc_containers,
             uptime: uptime_str,
             down_kb,
             up_kb,
             top_procs,
             temp,
         }
+    }
+
+    fn get_vmmem_memory() -> Option<f32> {
+        let mut cmd = Command::new("tasklist");
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.args(["/FO", "CSV", "/FI", "IMAGENAME eq vmmem*"]);
+        let out = cmd.output().ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        for line in stdout.lines() {
+            if line.to_lowercase().contains("vmmem") {
+                let parts: Vec<&str> = line.split(',').collect();
+                if parts.len() >= 5 {
+                    let mem_str = parts[4].trim_matches('"').trim();
+                    let digits: String = mem_str.chars().filter(|c| c.is_ascii_digit()).collect();
+                    if let Ok(kb) = digits.parse::<f32>() {
+                        return Some(kb / 1024.0);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn get_wslc_containers() -> Vec<String> {
+        let mut cmd = Command::new("wslc");
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.arg("list");
+        let out = match cmd.output() {
+            Ok(o) => o,
+            Err(_) => return Vec::new(),
+        };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let mut containers = Vec::new();
+        let lines: Vec<&str> = stdout.lines().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        if lines.len() > 1 {
+            for line in &lines[1..] {
+                let fields: Vec<&str> = line.split_whitespace().collect();
+                if let Some(last) = fields.last() {
+                    containers.push(last.to_string());
+                }
+            }
+        }
+        containers
     }
 
     fn get_gpu_temp() -> String {
@@ -211,5 +278,18 @@ impl SystemCollector {
             _ => {}
         }
         "N/A".to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_wslc_detection() {
+        let mem = SystemCollector::get_vmmem_memory();
+        println!("wslc vmmem memory: {:?}", mem);
+        let containers = SystemCollector::get_wslc_containers();
+        println!("wslc containers: {:?}", containers);
     }
 }

@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::metrics::SystemMetrics;
+use crate::metrics::{ProcMetric, SystemMetrics};
 use chrono::Utc;
 use serde_json::json;
 use std::fs;
@@ -85,9 +85,14 @@ impl DiscordClient {
             disk_lines.join("\n")
         };
 
-        // WSL
-        let wsl_text = if metrics.wsl_active {
-            format!("Active (`{:.0} MB` RAM)", metrics.wsl_mem_mb)
+        // WSLC
+        let wslc_text = if metrics.wslc_active {
+            let container_list = if metrics.wslc_containers.is_empty() {
+                "Active".to_string()
+            } else {
+                metrics.wslc_containers.join(", ")
+            };
+            format!("`{:.0} MB` RAM\nContainers: `{}`", metrics.wslc_mem_mb, container_list)
         } else {
             "Inactive / Idle".to_string()
         };
@@ -127,8 +132,8 @@ impl DiscordClient {
                     "inline": true
                 },
                 {
-                    "name": "🐧 WSL2 (vmmem)",
-                    "value": wsl_text,
+                    "name": "📦 wslc Containers",
+                    "value": wslc_text,
                     "inline": true
                 },
                 {
@@ -231,6 +236,7 @@ impl DiscordClient {
         level: &str,
         value: &str,
         custom_msg: Option<&str>,
+        top_procs: Option<&[ProcMetric]>,
     ) -> Result<(), String> {
         let color = if level.eq_ignore_ascii_case("critical") {
             0xED4245
@@ -245,16 +251,38 @@ impl DiscordClient {
         );
         let description = custom_msg.unwrap_or(&default_desc);
 
+        let mut fields = vec![
+            json!({ "name": "Metric", "value": metric, "inline": true }),
+            json!({ "name": "Current Value", "value": value, "inline": true }),
+            json!({ "name": "Severity", "value": level.to_uppercase(), "inline": true }),
+        ];
+
+        if let Some(procs) = top_procs {
+            if !procs.is_empty() {
+                let proc_lines: Vec<String> = procs
+                    .iter()
+                    .take(3)
+                    .map(|p| format!("• `{}`: `{:.0} MB`", p.name, p.mem_mb))
+                    .collect();
+                fields.push(json!({
+                    "name": "🔥 Top RAM Consumers",
+                    "value": proc_lines.join("\n"),
+                    "inline": false
+                }));
+            }
+        }
+
+        fields.push(json!({
+            "name": "Host",
+            "value": "Windows 11 (AMD Ryzen 7 8700G)",
+            "inline": false
+        }));
+
         let embed = json!({
             "title": format!("🚨 System Alert: {} ({})", metric.to_uppercase(), level.to_uppercase()),
             "description": description,
             "color": color,
-            "fields": [
-                { "name": "Metric", "value": metric, "inline": true },
-                { "name": "Current Value", "value": value, "inline": true },
-                { "name": "Severity", "value": level.to_uppercase(), "inline": true },
-                { "name": "Host", "value": "Windows 11 (AMD Ryzen 7 8700G)", "inline": false }
-            ],
+            "fields": fields,
             "footer": { "text": "Sentinel Monitor Engine (Rust)" },
             "timestamp": Utc::now().to_rfc3339()
         });

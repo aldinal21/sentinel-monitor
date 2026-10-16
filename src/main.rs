@@ -75,7 +75,7 @@ fn main() {
             i += 1;
         }
 
-        match discord.send_alert(metric, level, value, message) {
+        match discord.send_alert(metric, level, value, message, None) {
             Ok(()) => std::process::exit(0),
             Err(e) => {
                 eprintln!("[ERROR] Failed to send alert: {}", e);
