@@ -9,6 +9,8 @@ pub struct Config {
     pub alert_channel_id: String,
     pub cronitor_ping_url: Option<String>,
     pub alert_cooldown_secs: u64,
+    pub host_name: String,
+    pub host_specs: String,
 }
 
 impl Config {
@@ -37,8 +39,9 @@ impl Config {
             let _ = dotenvy::dotenv();
         }
 
-        let token = env::var("DISCORD_BOT_TOKEN").map_err(|_| "Missing DISCORD_BOT_TOKEN in .env".to_string())?;
-        
+        let token = env::var("DISCORD_BOT_TOKEN")
+            .map_err(|_| "Missing DISCORD_BOT_TOKEN in .env".to_string())?;
+
         let status_channel = env::var("DISCORD_STATUS_CHANNEL_ID")
             .or_else(|_| env::var("DISCORD_CHANNEL_ID"))
             .map_err(|_| "Missing DISCORD_STATUS_CHANNEL_ID or DISCORD_CHANNEL_ID in .env".to_string())?;
@@ -54,6 +57,22 @@ impl Config {
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(900);
 
+        let host_name = env::var("SENTINEL_HOST_NAME").unwrap_or_else(|_| {
+            if cfg!(target_os = "windows") {
+                "Win 11 Lite".to_string()
+            } else {
+                "Acer Debian 13".to_string()
+            }
+        });
+
+        let host_specs = env::var("SENTINEL_HOST_SPECS").unwrap_or_else(|_| {
+            if cfg!(target_os = "windows") {
+                "Ryzen 7 8700G".to_string()
+            } else {
+                "Docker & Hermes Node".to_string()
+            }
+        });
+
         Ok(Self {
             base_dir,
             discord_bot_token: token.trim().to_string(),
@@ -61,6 +80,8 @@ impl Config {
             alert_channel_id: alert_channel.trim().to_string(),
             cronitor_ping_url: cronitor_ping_url.map(|s| s.trim().to_string()),
             alert_cooldown_secs,
+            host_name,
+            host_specs,
         })
     }
 

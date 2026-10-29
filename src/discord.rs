@@ -1,73 +1,65 @@
 use crate::config::Config;
 use crate::metrics::{ProcMetric, SystemMetrics};
 use chrono::Utc;
-use serde_json::json;
-use std::fs;
+use reqwest::blocking::Client;
+use serde_json::{json, Value};
+use std::time::Duration;
 
 pub struct DiscordClient {
-    client: reqwest::blocking::Client,
+    client: Client,
     token: String,
-    status_channel_id: String,
-    alert_channel_id: String,
+    status_channel: String,
+    alert_channel: String,
     config: Config,
 }
 
 impl DiscordClient {
     pub fn new(config: &Config) -> Self {
-        let client = reqwest::blocking::Client::builder()
-            .timeout(std::time::Duration::from_secs(10))
-            .user_agent("SentinelMonitorRust/1.0")
+        let client = Client::builder()
+            .timeout(Duration::from_secs(10))
             .build()
-            .unwrap_or_else(|_| reqwest::blocking::Client::new());
+            .expect("Failed to build reqwest HTTP client");
 
         Self {
             client,
             token: config.discord_bot_token.clone(),
-            status_channel_id: config.status_channel_id.clone(),
-            alert_channel_id: config.alert_channel_id.clone(),
+            status_channel: config.status_channel_id.clone(),
+            alert_channel: config.alert_channel_id.clone(),
             config: config.clone(),
         }
     }
 
-    pub fn load_status_message_id(&self) -> Option<String> {
-        let path = self.config.status_file();
-        if path.exists() {
-            if let Ok(content) = fs::read_to_string(&path) {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(&content) {
-                    if let Some(id) = val.get("message_id").and_then(|v| v.as_str()) {
-                        let trimmed = id.trim();
-                        if !trimmed.is_empty() {
-                            return Some(trimmed.to_string());
-                        }
-                    }
+    pub fn build_status_embed(&self, metrics: &SystemMetrics) -> Value {
+        // Status Badge & Color
+        let is_critical = metrics.cpu_percent >= 90.0
+            || metrics.mem_percent >= 90.0
+            || metrics.disks.iter().any(|d| {
+                if cfg!(target_os = "windows") {
+                    (d.mount.starts_with('C') || d.mount.starts_with('c')) && d.percent >= 90.0
+                } else {
+                    d.mount == "/" && d.percent >= 90.0
                 }
-            }
-        }
-        None
-    }
+            });
 
-    pub fn save_status_message_id(&self, id: &str) {
-        let path = self.config.status_file();
-        let data = json!({ "message_id": id });
-        let _ = fs::write(path, data.to_string());
-    }
+        let is_warning = metrics.cpu_percent >= 75.0
+            || metrics.mem_percent >= 80.0
+            || metrics.disks.iter().any(|d| {
+                if cfg!(target_os = "windows") {
+                    (d.mount.starts_with('C') || d.mount.starts_with('c')) && d.percent >= 80.0
+                } else {
+                    d.mount == "/" && d.percent >= 80.0
+                }
+            });
 
-    pub fn build_status_embed(&self, metrics: &SystemMetrics) -> serde_json::Value {
-        let mem_p = metrics.mem_percent;
-        let cpu_p = metrics.cpu_percent;
-
-        let (status_badge, color) = if mem_p > 90.0 || cpu_p > 90.0 {
+        let (status_badge, color) = if is_critical {
             ("🔴 CRITICAL", 0xED4245)
-        } else if mem_p > 80.0 || cpu_p > 80.0 {
-            ("🟡 ELEVATED", 0xFEE75C)
+        } else if is_warning {
+            ("🟡 WARNING", 0xFEE75C)
         } else {
-            ("🟢 ONLINE", 0x57F287)
+            ("🟢 HEALTHY", 0x57F287)
         };
 
-        let now_ts = Utc::now().timestamp();
-        let last_update_str = format!("<t:{}:R>", now_ts);
-
-        // Disks
+        // Format Disks
         let disk_lines: Vec<String> = metrics
             .disks
             .iter()
@@ -79,6 +71,8 @@ impl DiscordClient {
                     "D: (SALADIN Scratch)"
                 } else if d.mount.starts_with('Z') || d.mount.starts_with('z') {
                     "Z: (ZULFIQAR Storage)"
+                } else if d.mount == "/" {
+                    "/ (System Root)"
                 } else {
                     &d.mount
                 };
@@ -94,18 +88,6 @@ impl DiscordClient {
             disk_lines.join("\n")
         };
 
-        // WSLC
-        let wslc_text = if metrics.wslc_active {
-            let container_list = if metrics.wslc_containers.is_empty() {
-                "Active".to_string()
-            } else {
-                metrics.wslc_containers.join(", ")
-            };
-            format!("`{:.0} MB` RAM\nContainers: `{}`", metrics.wslc_mem_mb, container_list)
-        } else {
-            "Inactive / Idle".to_string()
-        };
-
         // Top Procs
         let proc_lines: Vec<String> = metrics
             .top_procs
@@ -119,9 +101,10 @@ impl DiscordClient {
         };
 
         let net_text = format!("⬇️ `{:.1} KB/s`\n⬆️ `{:.1} KB/s`", metrics.down_kb, metrics.up_kb);
+        let last_update_str = format!("<t:{}:R>", Utc::now().timestamp());
 
         json!({
-            "title": format!("🖥️ Host Status: {}", status_badge),
+            "title": format!("🖥️ {} Status: {}", self.config.host_name, status_badge),
             "description": format!("**Pulse:** Updated {} • *If older than 1 min, host is OFFLINE/DOWN*", last_update_str),
             "color": color,
             "fields": [
@@ -131,18 +114,13 @@ impl DiscordClient {
                     "inline": true
                 },
                 {
-                    "name": "🧠 RAM & Swap",
+                    "name": "📊 RAM & Swap",
                     "value": format!("RAM: `{}/{} GB` ({}%)\nSwap: `{}%`", metrics.mem_used_gb, metrics.mem_total_gb, metrics.mem_percent, metrics.swap_percent),
                     "inline": true
                 },
                 {
-                    "name": "🌐 Network I/O",
+                    "name": "📶 Network I/O",
                     "value": net_text,
-                    "inline": true
-                },
-                {
-                    "name": "📦 wslc Containers",
-                    "value": wslc_text,
                     "inline": true
                 },
                 {
@@ -152,7 +130,7 @@ impl DiscordClient {
                 },
                 {
                     "name": "🛡️ Host & Telemetry",
-                    "value": "Host: `Win 11 Lite`\nAPU: `Ryzen 7 8700G`\nSnitch: `Cronitor 🟢`",
+                    "value": format!("Host: `{}`\nSpecs: `{}`\nSnitch: `Cronitor 🛰️`", self.config.host_name, self.config.host_specs),
                     "inline": true
                 },
                 {
@@ -182,7 +160,7 @@ impl DiscordClient {
         if let Some(msg_id) = current_message_id {
             let edit_url = format!(
                 "https://discord.com/api/v10/channels/{}/messages/{}",
-                self.status_channel_id, msg_id
+                self.status_channel, msg_id
             );
 
             let res = self
@@ -194,26 +172,27 @@ impl DiscordClient {
                 .send();
 
             match res {
-                Ok(resp) => {
-                    let status = resp.status();
+                Ok(response) => {
+                    let status = response.status();
                     if status.is_success() {
                         return Ok(msg_id);
-                    } else if status == reqwest::StatusCode::NOT_FOUND {
-                        eprintln!("[Discord] Status message {} not found (404), creating new one...", msg_id);
+                    }
+                    if status.as_u16() == 404 {
+                        eprintln!("[WARN] Existing status message {} not found (deleted?). Creating a new one...", msg_id);
                     } else {
-                        return Err(format!("Discord PATCH failed with HTTP {}", status));
+                        return Err(format!("PATCH failed with HTTP status {}", status));
                     }
                 }
                 Err(e) => {
-                    return Err(format!("Discord PATCH request error: {}", e));
+                    return Err(format!("Network error while editing status message: {}", e));
                 }
             }
         }
 
-        // Create new status message
+        // If no message_id or PATCH returned 404, POST new message
         let post_url = format!(
             "https://discord.com/api/v10/channels/{}/messages",
-            self.status_channel_id
+            self.status_channel
         );
 
         let res = self
@@ -223,105 +202,104 @@ impl DiscordClient {
             .header("Content-Type", "application/json")
             .json(&payload)
             .send()
-            .map_err(|e| format!("Discord POST error: {}", e))?;
+            .map_err(|e| format!("Network error while creating status message: {}", e))?;
 
         if !res.status().is_success() {
-            return Err(format!("Discord POST failed with HTTP {}", res.status()));
+            let body = res.text().unwrap_or_default();
+            return Err(format!("POST status message failed: {}", body));
         }
 
-        let body: serde_json::Value = res
+        let body: Value = res
             .json()
             .map_err(|e| format!("Failed to parse Discord response JSON: {}", e))?;
 
         let new_id = body
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| "Response JSON missing id field".to_string())?
+            .ok_or_else(|| "Response did not contain message id".to_string())?
             .to_string();
 
-        self.save_status_message_id(&new_id);
-        println!("[Discord] Created new persistent status message ID: {}", new_id);
         Ok(new_id)
     }
 
     pub fn send_alert(
         &self,
         metric: &str,
-        level: &str,
+        severity: &str,
         value: &str,
-        custom_msg: Option<&str>,
+        custom_message: Option<&str>,
         top_procs: Option<&[ProcMetric]>,
     ) -> Result<(), String> {
-        let color = if level.eq_ignore_ascii_case("critical") {
+        let color = if severity.eq_ignore_ascii_case("critical") {
             0xED4245
         } else {
             0xFEE75C
         };
 
-        let default_desc = format!(
-            "Resource {} has reached {} threshold.",
-            metric,
-            level.to_uppercase()
-        );
-        let description = custom_msg.unwrap_or(&default_desc);
+        let title = format!("🚨 Alert: {} Threshold Exceeded ({})", metric.to_uppercase(), severity.to_uppercase());
+        let desc = custom_message.unwrap_or("System metric has breached configured alert threshold.");
 
         let mut fields = vec![
-            json!({ "name": "Metric", "value": metric, "inline": true }),
-            json!({ "name": "Current Value", "value": value, "inline": true }),
-            json!({ "name": "Severity", "value": level.to_uppercase(), "inline": true }),
+            json!({
+                "name": "Metric Value",
+                "value": format!("`{}`", value),
+                "inline": true
+            }),
+            json!({
+                "name": "Host",
+                "value": format!("{} ({})", self.config.host_name, self.config.host_specs),
+                "inline": false
+            }),
         ];
 
         if let Some(procs) = top_procs {
-            if !procs.is_empty() {
-                let proc_lines: Vec<String> = procs
-                    .iter()
-                    .take(3)
-                    .map(|p| format!("• `{}`: `{:.0} MB`", p.name, p.mem_mb))
-                    .collect();
+            let proc_lines: Vec<String> = procs
+                .iter()
+                .map(|p| format!("• `{}`: `{:.0} MB`", p.name, p.mem_mb))
+                .collect();
+            if !proc_lines.is_empty() {
                 fields.push(json!({
-                    "name": "🔥 Top RAM Consumers",
+                    "name": "Top RAM Consumers",
                     "value": proc_lines.join("\n"),
                     "inline": false
                 }));
             }
         }
 
-        fields.push(json!({
-            "name": "Host",
-            "value": "Windows 11 (AMD Ryzen 7 8700G)",
-            "inline": false
-        }));
-
-        let embed = json!({
-            "title": format!("🚨 System Alert: {} ({})", metric.to_uppercase(), level.to_uppercase()),
-            "description": description,
-            "color": color,
-            "fields": fields,
-            "footer": { "text": "Sentinel Monitor Engine (Rust)" },
-            "timestamp": Utc::now().to_rfc3339()
+        let payload = json!({
+            "content": "@everyone System Alert Triggered",
+            "embeds": [{
+                "title": title,
+                "description": desc,
+                "color": color,
+                "fields": fields,
+                "footer": {
+                    "text": "Sentinel Monitor Engine (Rust) • Alert Dispatcher"
+                },
+                "timestamp": Utc::now().to_rfc3339()
+            }]
         });
 
-        let payload = json!({ "embeds": [embed] });
-        let auth_val = format!("Bot {}", self.token);
-        let url = format!(
+        let post_url = format!(
             "https://discord.com/api/v10/channels/{}/messages",
-            self.alert_channel_id
+            self.alert_channel
         );
 
         let res = self
             .client
-            .post(&url)
-            .header("Authorization", &auth_val)
+            .post(&post_url)
+            .header("Authorization", format!("Bot {}", self.token))
             .header("Content-Type", "application/json")
             .json(&payload)
             .send()
-            .map_err(|e| format!("Discord alert POST error: {}", e))?;
+            .map_err(|e| format!("Failed to send alert request: {}", e))?;
 
-        if res.status().is_success() {
-            println!("[Discord] Alert sent: {} = {} ({})", metric, value, level);
-            Ok(())
-        } else {
-            Err(format!("Discord alert POST failed: HTTP {}", res.status()))
+        let status = res.status();
+        if !status.is_success() {
+            let body = res.text().unwrap_or_default();
+            return Err(format!("Alert delivery failed (HTTP {}): {}", status, body));
         }
+
+        Ok(())
     }
 }

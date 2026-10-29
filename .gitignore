@@ -11,3 +11,5 @@ bin/
 # Added by cargo
 
 /target
+
+*.dll

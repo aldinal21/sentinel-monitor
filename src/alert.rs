@@ -93,19 +93,26 @@ impl AlertChecker {
             }
         }
 
-        // 3. Check Disks (Only alert for C: drive; D: and Z: are games/media storage)
+        // 3. Check Disks (Primary storage: C: on Windows, / on Linux)
         for disk in &metrics.disks {
-            if !(disk.mount.starts_with('C') || disk.mount.starts_with('c')) {
+            let is_monitored = if cfg!(target_os = "windows") {
+                disk.mount.starts_with('C') || disk.mount.starts_with('c')
+            } else {
+                disk.mount == "/"
+            };
+
+            if !is_monitored {
                 continue;
             }
 
             let threshold = 90.0;
 
             if disk.percent >= threshold {
-                let metric_key = format!("storage_{}", disk.mount.to_lowercase().replace(':', ""));
+                let clean_key = disk.mount.to_lowercase().replace(':', "").replace('/', "root");
+                let metric_key = format!("storage_{}", clean_key);
                 if self.state.can_send(&metric_key, cooldown) {
                     let val_str = format!("{:.1}% ({:.1}/{} GB)", disk.percent, disk.used_gb, disk.total_gb);
-                    let msg = format!("Partition {} disk space is critically low: Free {:.1} GB ({})", disk.mount, disk.free_gb, val_str);
+                    let msg = format!("Root filesystem '{}' is critically low: Free {:.1} GB ({})", disk.mount, disk.free_gb, val_str);
                     if discord.send_alert(&metric_key, "critical", &val_str, Some(&msg), None).is_ok() {
                         self.state.record_sent(&self.config, &metric_key);
                     }
