@@ -13,3 +13,5 @@ bin/
 /target
 
 *.dll
+sentinel
+sentinel.exe
