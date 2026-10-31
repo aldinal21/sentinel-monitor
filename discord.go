@@ -115,6 +115,11 @@ func (d *DiscordClient) BuildStatusEmbed(m *SystemMetrics) DiscordEmbed {
 		cpuValue = fmt.Sprintf("Load: `%.1f%%`\nUptime: `%s`", m.CPULoad, m.Uptime)
 	}
 
+	snitchText := ""
+	if d.config.CronitorPingURL != "" {
+		snitchText = "\nSnitch: `Cronitor 🛰️`"
+	}
+
 	fields := []DiscordField{
 		{
 			Name:   cpuFieldName,
@@ -138,7 +143,7 @@ func (d *DiscordClient) BuildStatusEmbed(m *SystemMetrics) DiscordEmbed {
 		},
 		{
 			Name:   "🛡️ Host & Telemetry",
-			Value:  fmt.Sprintf("Host: `%s`\nOS: `%s`\nKernel: `%s`\nCPU: `%s`\nSpecs: `%s`", d.config.HostName, m.OSInfo, m.Kernel, m.CPUModel, d.config.HostSpecs),
+			Value:  fmt.Sprintf("Host: `%s`\nOS: `%s`\nKernel: `%s`\nCPU: `%s`\nSpecs: `%s`%s", d.config.HostName, m.OSInfo, m.Kernel, m.CPUModel, d.config.HostSpecs, snitchText),
 			Inline: true,
 		},
 		{
