@@ -125,7 +125,7 @@ func (d *DiscordClient) BuildStatusEmbed(m *SystemMetrics) DiscordEmbed {
 			Inline: true,
 		},
 		{
-			Name:   "🔥 Top RAM Consumers",
+			Name:   "🔥 Top 5 RAM Consumers",
 			Value:  procText,
 			Inline: true,
 		},

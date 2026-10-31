@@ -357,7 +357,7 @@ func collectTopRAMProcesses() []ProcMetric {
 	})
 
 	var result []ProcMetric
-	for i := 0; i < len(items) && i < 3; i++ {
+	for i := 0; i < len(items) && i < 5; i++ {
 		result = append(result, ProcMetric{
 			Name:  items[i].name,
 			MemMB: roundTo1(items[i].memMB),
