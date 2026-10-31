@@ -1,48 +1,55 @@
-# Sentinel Monitor (Rust)
+# Sentinel Monitor (Go)
 
-Native Host System & Hardware Sentinel Monitor untuk Windows 11 AIO (Prod + Dev + WSLC + Gaming + Streaming) berbasis Rust.
+Lightweight, cross-platform Native System & Hardware Telemetry Monitor untuk Linux (Debian) dan Windows 11.
 
 ## Fitur Utama
-1. **Live Discord Status Board**: Auto-refresh tiap 30 detik di `#server-health` tanpa spam notifikasi (single message in-place update).
-   - Metrik: CPU load (Ryzen 7 8700G), Suhu APU/VRM via LibreHardwareMonitor, RAM fisik (24GB), Swap/Pagefile, WSL2 (`vmmem`), Live Network I/O (DL/UL delta), Top 3 RAM consumers, dan kapasitas disk (C:, D:, Z:).
-2. **Discord Critical Alerts**: Built-in engine notifikasi instan ke `#system-alerts` saat resource melampaui batas kritis (RAM >90%, Disk D: >93%, CPU >90%) dengan sistem cooldown otomatis (anti-spam).
-3. **Dead Man's Snitch (Cloud Heartbeat)**: Terintegrasi dengan Cronitor cloud heartbeat setiap 60 detik.
-4. **Zero-Dependency Native Binary**: Single lightweight binary (~5.2 MB) di-compile via Rust, memory footprint minimal (~20 MB), tanpa Python runtime / Glances daemon overhead.
-5. **Silent Windows Startup**: Berjalan otomatis di background via User Startup shortcut tanpa pop-up window.
+1. **Live Discord Status Board**: Auto-refresh tiap 30 detik di `#server-health` tanpa spam notifikasi (single message in-place PATCH update, 1 embed per node device).
+   - Metrik: CPU load, Suhu APU/CPU/VRM (via sysfs thermal / LibreHardwareMonitor portable), RAM fisik, Swap/Pagefile, Network I/O real-time deltas (DL/UL), Top 5 RAM consumers, dan kapasitas disk fisik.
+2. **Discord Critical Alerts**: Engine notifikasi darurat instan ke `#system-alerts` saat resource melampaui batas kritis (RAM >90%, Root/C: >90%, CPU >90%) dengan cooldown otomatis.
+3. **Dead Man's Snitch (Cloud Heartbeat)**: Terintegrasi dengan Cronitor cloud heartbeat setiap 30 detik dengan toleransi grace period (3 menit) anti-false-alarm.
+4. **Zero-Dependency Native Binary**: Single lightweight binary (~6.6 MB Linux / ~6.9 MB Windows .exe), memory footprint minimal (~10–25 MB RAM).
+5. **Silent Windows Background**: Berjalan otomatis di background via Scheduled Task (`RunLevel Highest`) tanpa popup jendela terminal CMD.
 
 ## Struktur Project
 ```text
 sentinel-monitor/
-├── Cargo.toml            # Manifest dependensi Rust (sysinfo, reqwest, serde, chrono)
-├── src/
-│   ├── main.rs           # Daemon scheduler & CLI runner (--once, --alert)
-│   ├── config.rs         # Environment loader & path resolver
-│   ├── metrics.rs        # Telemetry collector (sysinfo + LibreHardwareMonitor)
-│   ├── discord.rs        # Discord REST API client & status embed builder
-│   ├── alert.rs          # Alert rules evaluator & cooldown state manager
-│   └── cronitor.rs       # Cloud heartbeat pinger
+├── alert.go              # Evaluasi threshold alert & cooldown manager
+├── config.go             # Loader environment & path resolver
+├── cronitor.go           # Cloud heartbeat pinger (Dead Man's Snitch)
+├── discord.go            # Discord REST API client & status embed builder
+├── main.go               # Daemon scheduler, CLI flags (--once), signal handling
+├── metrics.go            # Core telemetry collector & aggregate processes
+├── metrics_other.go      # Linux syscall attributes
+├── metrics_windows.go    # Windows hidden process attributes
 ├── scripts/
-│   ├── run_background.vbs # Runner silent background VBS
-│   └── create_startup.ps1 # Setup auto-start Windows User Startup
+│   ├── create_startup.ps1 # Setup auto-start & Scheduled Task di Windows
+│   └── deploy.ps1         # Script deployment lokal di Windows
 ├── .env.example          # Template konfigurasi environment
+├── go.mod
 └── README.md
 ```
 
-## Build & Menjalankan
+## Build
 
-### 1. Build Binary Release
+### 1. Build untuk Linux
 ```bash
-cargo build --release
-```
-Binary output: `target/release/sentinel-monitor.exe`
-
-### 2. Testing Sekali Jalan (--once)
-```bash
-target/release/sentinel-monitor.exe --once
+go build -ldflags="-s -w" -o sentinel
 ```
 
-### 3. Setup Auto-start di Windows
-Jalankan PowerShell script untuk mendaftarkan shortcut startup:
+### 2. Cross-Compile untuk Windows dari Linux
+```bash
+GOOS=windows GOARCH=amd64 go build -ldflags="-H=windowsgui -s -w" -o sentinel.exe
+```
+
+## Menjalankan
+
+### Linux (Systemd Service)
+```bash
+systemctl --user enable --now sentinel.service
+```
+
+### Windows (Setup Auto-Start)
+Jalankan PowerShell dengan hak Administrator:
 ```powershell
 powershell.exe -ExecutionPolicy Bypass -File scripts\create_startup.ps1
 ```

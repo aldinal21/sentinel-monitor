@@ -1,28 +1,26 @@
-# Stop running instance if any
-Get-Process -Name "sentinel-monitor" -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 500
-
-# Build release
-cargo build --release
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Build failed!"
-    exit 1
-}
-
-# Deploy to ~/Apps/sentinel-monitor
-$appDir = "$env:USERPROFILE\Apps\sentinel-monitor"
+# Deploy to ~/Apps/sentinel on Windows
+$appDir = "$env:USERPROFILE\Apps\sentinel"
 if (!(Test-Path $appDir)) {
     New-Item -ItemType Directory -Path $appDir | Out-Null
 }
 
-Copy-Item "target\release\sentinel-monitor.exe" -Destination "$appDir\sentinel-monitor.exe" -Force
-if (!(Test-Path "$appDir\.env")) {
+# Stop running instance if any
+Get-Process -Name "sentinel" -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+
+# Copy binary & config
+if (Test-Path "sentinel.exe") {
+    Copy-Item "sentinel.exe" -Destination "$appDir\sentinel.exe" -Force
+}
+if (!(Test-Path "$appDir\.env") -and (Test-Path ".env")) {
     Copy-Item ".env" -Destination "$appDir\.env"
 }
-if (!(Test-Path "$appDir\run_background.vbs")) {
-    Copy-Item "scripts\run_background.vbs" -Destination "$appDir\run_background.vbs"
-}
 
-# Restart daemon in background
-Start-Process "wscript.exe" -ArgumentList "`"$appDir\run_background.vbs`""
-Write-Host "Deployed & restarted sentinel-monitor at $appDir"
+# Restart daemon via scheduled task or background process
+$task = Get-ScheduledTask -TaskName "SentinelMonitor" -ErrorAction SilentlyContinue
+if ($task) {
+    Start-ScheduledTask -TaskName "SentinelMonitor"
+} else {
+    Start-Process -FilePath "$appDir\sentinel.exe" -WorkingDirectory $appDir
+}
+Write-Host "Deployed & restarted sentinel at $appDir"
