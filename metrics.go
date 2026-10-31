@@ -54,6 +54,9 @@ type SystemMetrics struct {
 	DownKB      float64      `json:"down_kb"`
 	UpKB        float64      `json:"up_kb"`
 	TopProcs    []ProcMetric `json:"top_procs"`
+	OSInfo      string       `json:"os_info"`
+	Kernel      string       `json:"kernel"`
+	CPUModel    string       `json:"cpu_model"`
 }
 
 // SystemCollector handles stateful metric collection like network deltas.
@@ -63,6 +66,9 @@ type SystemCollector struct {
 	lastNetSent uint64
 	lastNetTime time.Time
 	initialized bool
+	osInfo      string
+	kernel      string
+	cpuModel    string
 }
 
 // NewSystemCollector initializes a new collector and primes baseline metrics.
@@ -78,6 +84,30 @@ func NewSystemCollector() *SystemCollector {
 		c.lastNetTime = time.Now()
 		c.initialized = true
 	}
+
+	// Detect OS and CPU hardware info
+	if hi, err := host.Info(); err == nil && hi != nil {
+		platform := hi.Platform
+		if platform == "" {
+			platform = runtime.GOOS
+		}
+		c.osInfo = fmt.Sprintf("%s %s (%s)", strings.ToUpper(platform[:1])+platform[1:], hi.PlatformVersion, hi.KernelArch)
+		c.kernel = hi.KernelVersion
+	} else {
+		c.osInfo = fmt.Sprintf("%s (%s)", runtime.GOOS, runtime.GOARCH)
+	}
+
+	if ci, err := cpu.Info(); err == nil && len(ci) > 0 {
+		name := strings.TrimSpace(ci[0].ModelName)
+		// Clean repetitive whitespace or trademarks if any
+		name = strings.ReplaceAll(name, "(R)", "")
+		name = strings.ReplaceAll(name, "(TM)", "")
+		name = strings.Join(strings.Fields(name), " ")
+		c.cpuModel = name
+	} else {
+		c.cpuModel = fmt.Sprintf("%d Cores", runtime.NumCPU())
+	}
+
 	return c
 }
 
@@ -146,6 +176,9 @@ func (c *SystemCollector) Collect() *SystemMetrics {
 		DownKB:      downKB,
 		UpKB:        upKB,
 		TopProcs:    topProcs,
+		OSInfo:      c.osInfo,
+		Kernel:      c.kernel,
+		CPUModel:    c.cpuModel,
 	}
 }
 

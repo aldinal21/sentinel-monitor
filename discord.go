@@ -131,7 +131,7 @@ func (d *DiscordClient) BuildStatusEmbed(m *SystemMetrics) DiscordEmbed {
 		},
 		{
 			Name:   "🛡️ Host & Telemetry",
-			Value:  fmt.Sprintf("Host: `%s`\nSpecs: `%s`\nSnitch: `Cronitor 🛰️`", d.config.HostName, d.config.HostSpecs),
+			Value:  fmt.Sprintf("Host: `%s`\nOS: `%s`\nKernel: `%s`\nCPU: `%s`\nSpecs: `%s`", d.config.HostName, m.OSInfo, m.Kernel, m.CPUModel, d.config.HostSpecs),
 			Inline: true,
 		},
 		{
