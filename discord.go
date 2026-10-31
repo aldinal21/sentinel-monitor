@@ -108,10 +108,17 @@ func (d *DiscordClient) BuildStatusEmbed(m *SystemMetrics) DiscordEmbed {
 	netText := fmt.Sprintf("⬇️ `%.1f KB/s`\n⬆️ `%.1f KB/s`", m.DownKB, m.UpKB)
 	lastUpdateStr := fmt.Sprintf("<t:%d:R>", time.Now().Unix())
 
+	cpuFieldName := "⚡ CPU & Temp"
+	cpuValue := fmt.Sprintf("Load: `%.1f%%`\nTemp: `%s`\nUptime: `%s`", m.CPULoad, m.Temp, m.Uptime)
+	if m.Temp == "" || m.Temp == "N/A" {
+		cpuFieldName = "⚡ CPU Load"
+		cpuValue = fmt.Sprintf("Load: `%.1f%%`\nUptime: `%s`", m.CPULoad, m.Uptime)
+	}
+
 	fields := []DiscordField{
 		{
-			Name:   "⚡ CPU & Temp",
-			Value:  fmt.Sprintf("Load: `%.1f%%`\nTemp: `%s`\nUptime: `%s`", m.CPULoad, m.Temp, m.Uptime),
+			Name:   cpuFieldName,
+			Value:  cpuValue,
 			Inline: true,
 		},
 		{

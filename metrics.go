@@ -421,14 +421,24 @@ func getSystemTemperature() string {
 
 	// 3. Windows fallback: LibreHardwareMonitor via PowerShell
 	if runtime.GOOS == "windows" {
-		dllPath := filepath.Join(".", "LibreHardwareMonitorLib.dll")
+		candidates := []string{
+			filepath.Join(".", "LibreHardwareMonitorLib.dll"),
+			`C:\Users\aldinal21\Apps\LibreHardwareMonitor\LibreHardwareMonitorLib.dll`,
+			`C:\Program Files\LibreHardwareMonitor\LibreHardwareMonitorLib.dll`,
+		}
 		if exe, err := os.Executable(); err == nil {
-			d := filepath.Join(filepath.Dir(exe), "LibreHardwareMonitorLib.dll")
-			if _, err := os.Stat(d); err == nil {
-				dllPath = d
+			candidates = append([]string{filepath.Join(filepath.Dir(exe), "LibreHardwareMonitorLib.dll")}, candidates...)
+		}
+
+		var dllPath string
+		for _, p := range candidates {
+			if _, err := os.Stat(p); err == nil {
+				dllPath = p
+				break
 			}
 		}
-		if _, err := os.Stat(dllPath); err == nil {
+
+		if dllPath != "" {
 			psCmd := fmt.Sprintf(
 				`Add-Type -Path '%s'; $c = New-Object LibreHardwareMonitor.Hardware.Computer; $c.IsCpuEnabled = $true; $c.IsGpuEnabled = $true; $c.Open(); foreach ($h in $c.Hardware) { $h.Update(); foreach ($s in $h.Sensors) { if ($s.SensorType -eq [LibreHardwareMonitor.Hardware.SensorType]::Temperature) { Write-Output $s.Value } } }; $c.Close()`,
 				dllPath,
